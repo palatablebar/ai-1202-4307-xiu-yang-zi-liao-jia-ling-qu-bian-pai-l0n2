@@ -17,17 +17,19 @@ def in_stock(record, occupied, at):
     return max(0, record['stock'] - sum(claims))
 
 
-def evaluate(hits, need, frame, states, intent):
+def evaluate(hits, need, frame, states, intent, allocated=None):
+    claimed = allocated if allocated is not None else {}
     available, skipped = [], []
     for hit in hits:
         row = hit.row
         pattern = row['fields']
         status = states.get(row['key'])
         count = in_stock(pattern, status.reservations if status else (), frame.at)
+        count = max(0, count - claimed.get(row['key'], 0))
         suitable = tuple(sorted(set(pattern['families']) & set(need.families)))
         if need.level != pattern['level'] or (pattern['kit'] and not need.include_kit) or not suitable:
             skipped.append(refuse(hit, 'TECHNIQUE_OR_LEVEL_INELIGIBLE'))
-        elif need.bundles > pattern['claim_cap'] or count < max(need.bundles, need.min_left):
+        elif need.bundles > pattern['claim_cap'] or count - need.bundles < need.min_left:
             skipped.append(refuse(hit, 'READING_PACKET_STOCK_LOW', available=count))
         else:
             available.append((hit, suitable, count))

@@ -24,7 +24,7 @@ def publish(conn, message):
     return versions.release(conn,message.get('expected'),payload['rows'],aliases,source,moment(message.get('at')))
 
 
-def calculate(conn, catalog, owner, message):
+def calculate(conn, catalog, owner, message, allocated=None, served=None):
     identity = f'{owner.market}:{owner.role}:{owner.name}'
     frame = RequestFrame.read(record(message,'query'),owner)
     if frame.follows and owner.name == 'anonymous':
@@ -34,8 +34,13 @@ def calculate(conn, catalog, owner, message):
     market_status = signals.snapshot(conn,catalog,frame.at)
     rewritten = language.prepare(frame,catalog,incoming)
     eligible = finder.retrieve(rewritten,catalog,frame,market_status)
-    choices = review.decide(eligible,market_status,frame,rewritten)
-    return results.issue(conn,replayed,identity,payload_stamp,frame,rewritten,eligible,choices)
+    choices = review.decide(eligible,market_status,frame,rewritten,allocated)
+    payload = results.issue(conn,replayed,identity,payload_stamp,frame,rewritten,eligible,choices)
+    if allocated is not None and served is not None and frame.request not in served:
+        served.add(frame.request)
+        for row in payload['rows']:
+            allocated[row['key']] = allocated.get(row['key'],0) + frame.facts['bundles']
+    return payload
 
 
 class Desk:
@@ -69,7 +74,8 @@ class Desk:
         queries = vector(message.get('queries'),'queries',24)
         def batch(conn):
             reading = versions.head(conn)
-            values = [calculate(conn,reading,reader,result) for result in queries]
+            allocated, served = {}, set()
+            values = [calculate(conn,reading,reader,result,allocated,served) for result in queries]
             return dict(decisions=values, edition=reading.number)
         return self.write(batch)
 
